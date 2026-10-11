@@ -17,6 +17,7 @@ import deathcorridor_report as RP
 import deathcorridor_watch as WT
 import deathcorridor_private as PV
 import deathcorridor_keys as KY
+import deathcorridor_gpu as GP
 PV.tighten(RP.STATE_DIR); PV.tighten(os.path.dirname(RP.CONFIG))      # anything stored by an older version gets owner-only permissions
 
 RATE, CHUNK_MS = 8000, 40
@@ -222,6 +223,7 @@ def read_cpu():
 
 def watch_stats():
     prev, t0 = read_cpu(), time.time()
+    drm = GP.PerProcess() if GP.usable() else None          # AMD / Intel: read from the kernel (NVIDIA goes through nvidia-smi below)
     while True:
         time.sleep(1)
         now, t1 = read_cpu(), time.time()
@@ -234,6 +236,11 @@ def watch_stats():
             except ValueError: pass
         try: tot = tuple(int(v) for v in sh("nvidia-smi", "--query-gpu=utilization.gpu,memory.used,memory.total", "--format=csv,noheader,nounits").splitlines()[0].split(","))
         except Exception: tot = None
+        if drm:
+            try:
+                for p, v in drm.sample().items(): gpu.setdefault(p, v)
+                tot = tot or GP.totals()
+            except Exception: pass                                 # an odd driver must never take the stats thread down
         with lock:
             gpu_tot[0] = tot
             for p, v in new.items(): cpu_pid[p] = 0.5 * cpu_pid.get(p, v) + 0.5 * v

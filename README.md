@@ -65,7 +65,7 @@ The **bar button and the marketplace listing are Omarchy-only** (they are a Quic
 | JAIL: hung apps, repeated crashes, AI fix | yes | yes with systemd (`coredumpctl`, `journalctl`) |
 | Apps view with windows and workspaces | yes | no: needs Hyprland (`hyprctl`); without it the app opens on Processes and Apps only lists background apps |
 | Audio meter per app | yes | yes with PipeWire/PulseAudio (`pactl`, `parec`) |
-| GPU / VRAM columns | NVIDIA (`nvidia-smi`) | NVIDIA only; AMD and Intel show blanks |
+| GPU / VRAM columns | NVIDIA (`nvidia-smi`) | NVIDIA via `nvidia-smi`; AMD (whole GPU and per process) and Intel / other open drivers (per process) are read from the kernel (`/sys`, `/proc/<pid>/fdinfo`). **AMD and Intel are implemented from the kernel's documented format and checked with simulated data only, not on real hardware** |
 | Theme colors and wallpaper accent | Omarchy theme | built-in colors (Python 3.11+ is also needed to read themes) |
 | Package and "recent updates" in the case file | pacman | package name via pacman, dpkg or rpm (untested outside Arch); update history is pacman-only |
 | Keyboard shortcut offer | yes | not offered (it edits Omarchy's `bindings.lua`) |
