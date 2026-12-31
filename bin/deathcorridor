@@ -318,10 +318,10 @@ def collect_apps(procs, kids):
         if not c.get("mapped"): continue
         win_units.add(unit_of(c["pid"])); win_pids |= descendants(c["pid"], kids)
         if c["class"] == "TUI.float": continue
-        ws = c["workspace"]["name"].replace("special:", "")
+        ws = c["workspace"].get("name", "?").replace("special:", "")
         try: comm = open(f"/proc/{c['pid']}/comm").read().strip().lower()
         except Exception: comm = ""
-        w = dict(addr=c["address"], ws=ws, wid=c["workspace"]["id"], cls=c["class"], title=c["title"], pid=c["pid"], comm=comm,
+        w = dict(addr=c["address"], ws=ws, wid=c["workspace"].get("id", -99), cls=c["class"], title=c["title"], pid=c["pid"], comm=comm,
                  name=friendly_name(c["class"], c["pid"], kids))
         w["name"], w["glyph"], w["color"] = identify(c["class"], w["name"])
         w["cpu"], w["gpu"], w["vram"], w["rss"] = usage(descendants(c["pid"], kids), procs)
