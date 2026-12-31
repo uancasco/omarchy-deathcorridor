@@ -92,7 +92,7 @@ Tested on Omarchy only. Reports and patches for other setups are welcome.
 
 ## The AI
 
-On first entering JAIL it asks which AI to use (only if several are installed): `claude`, `codex`, `gemini` or `opencode`. Any other AI, script or local model runner works through a custom command in `ai.conf` (for example `command = my-ai --prompt "$(cat {file})"`). If none is installed, Fix it copies the case to the clipboard so you can paste it anywhere. Config: `~/.config/deathcorridor/ai.conf` (also lets you set your own command). claude is started with a read-only allowlist, so the only question is the `ok?` before a real change.
+On first entering JAIL it asks which AI to use (only if several are installed): `claude`, `codex`, `gemini` or `opencode`. Any other AI, script or local model runner works through a custom command in `ai.conf` (for example `command = my-ai --prompt "$(cat {file})"`). If none is installed, Fix it copies the case to the clipboard so you can paste it anywhere. Config: `~/.config/deathcorridor/ai.conf` (also lets you set your own command). claude may run only `bin/deathcorridor-diag` without asking: a fixed set of read-only checks (logs, crashes, package versions, service status, CPU/memory/disk/GPU) with validated arguments, no shell, pager or debugger. Every other command still asks, so the only question is the `ok?` before a real change.
 
 ## What it reads and writes
 

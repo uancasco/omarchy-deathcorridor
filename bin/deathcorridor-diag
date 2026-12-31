@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+"""deathcorridor-diag: the only commands the AI may run without asking.
+
+Each operation is fixed: a known program with fixed flags, plus arguments that
+are checked against a strict pattern. Nothing here writes a file, changes a
+setting, or starts another program (no pager, no debugger, no shell).
+Anything else the AI wants to run goes through its normal confirmation.
+
+  deathcorridor-diag help
+"""
+import os, re, subprocess, sys
+
+UNIT = re.compile(r"^(?!-)[A-Za-z0-9@._:\\-]{1,200}$")       # systemd unit names
+SINCE = re.compile(r"^[A-Za-z0-9 :.+\-]{1,40}$")        # "-1h", "today", "2026-12-01 10:00"
+PKG = re.compile(r"^(?!-)[a-z0-9@._+\-]{1,100}$")            # pacman package names
+CORE = re.compile(r"^(?!-)[A-Za-z0-9._+\-]{1,100}$")         # a PID or an executable name (no '=' matches, no paths)
+PRIO = re.compile(r"^([0-7]|emerg|alert|crit|err|warning|notice|info|debug)$")
+MAX_OUT = 200_000
+
+# A child must never open a pager or an editor.
+ENV = dict(os.environ, PAGER="cat", SYSTEMD_PAGER="cat", SYSTEMD_PAGERSECURE="1", SYSTEMD_LESS="", LESS="", EDITOR="false", VISUAL="false")
+
+USAGE = """deathcorridor-diag OPERATION [ARGS]   (read-only)
+
+  journal [--user] [--unit UNIT] [--since TIME] [--boot] [--lines N] [--priority P]
+                                   recent log lines (journalctl, newest last)
+  coredumps [--since TIME]         list recent crashes (coredumpctl list)
+  coredump PID|EXECUTABLE          details and backtrace of one crash (coredumpctl info)
+  package NAME                     installed version (pacman -Qi)
+  package-repo NAME                version in the repositories (pacman -Si)
+  service [--user] UNIT            status of a service (systemctl status)
+  active [--user] UNIT             is a service running (systemctl is-active)
+  processes                        processes by CPU (ps)
+  cpu | memory | disk | kernel | gpu
+"""
+
+
+def fail(msg):
+    print(f"deathcorridor-diag: {msg}\n\n{USAGE}", file=sys.stderr)
+    sys.exit(2)
+
+
+def check(rx, value, what):
+    if value is None or not rx.match(value):
+        fail(f"invalid {what}: {value!r}")
+    return value
+
+
+def opts(args, flags, valued):
+    """Parse a fixed set of options: flags take no value, valued take exactly one."""
+    out, i = {}, 0
+    while i < len(args):
+        a = args[i]
+        if a in flags:
+            out[a] = True; i += 1
+        elif a in valued and i + 1 < len(args):
+            out[a] = args[i + 1]; i += 2
+        else:
+            fail(f"unexpected argument: {a!r}")
+    return out
+
+
+def journal(args):
+    o = opts(args, {"--user", "--boot"}, {"--unit", "--since", "--lines", "--priority"})
+    cmd = ["journalctl", "--no-pager", "--quiet", "-o", "short-iso"]
+    if o.get("--user"): cmd.append("--user")
+    if o.get("--boot"): cmd += ["-b", "0"]
+    if "--unit" in o: cmd += ["-u", check(UNIT, o["--unit"], "unit")]
+    if "--since" in o: cmd += ["--since", check(SINCE, o["--since"], "time")]
+    if "--priority" in o: cmd += ["-p", check(PRIO, o["--priority"], "priority")]
+    n = o.get("--lines", "200")
+    if not n.isdigit() or not 1 <= int(n) <= 2000: fail(f"invalid line count: {n!r}")
+    return cmd + ["-n", n]
+
+
+def user_unit(args, what):
+    o = opts(args[:-1], {"--user"}, set()) if args else fail(f"{what} needs a unit name")
+    return (["--user"] if o.get("--user") else []), check(UNIT, args[-1], "unit")
+
+
+def build(op, args):
+    if op == "journal":
+        return journal(args)
+    if op == "coredumps":
+        o = opts(args, set(), {"--since"})
+        return ["coredumpctl", "--no-pager", "list"] + (["--since", check(SINCE, o["--since"], "time")] if "--since" in o else [])
+    if op == "coredump":
+        if len(args) != 1: fail("coredump needs one PID or executable name")
+        return ["coredumpctl", "--no-pager", "info", check(CORE, args[0], "PID or executable")]
+    if op == "package":
+        if len(args) != 1: fail("package needs one name")
+        return ["pacman", "-Qi", check(PKG, args[0], "package")]
+    if op == "package-repo":
+        if len(args) != 1: fail("package-repo needs one name")
+        return ["pacman", "-Si", check(PKG, args[0], "package")]
+    if op == "service":
+        user, unit = user_unit(args, "service")
+        return ["systemctl"] + user + ["status", "--no-pager", "--lines=30", "--", unit]
+    if op == "active":
+        user, unit = user_unit(args, "active")
+        return ["systemctl"] + user + ["is-active", "--", unit]
+    fixed = {"processes": ["ps", "-eo", "pid,ppid,user,%cpu,%mem,rss,etime,stat,comm", "--sort=-%cpu"],
+             "cpu": ["lscpu"], "memory": ["free", "-h"], "disk": ["df", "-h"], "kernel": ["uname", "-a"],
+             "gpu": ["nvidia-smi"]}
+    if op in fixed:
+        if args: fail(f"{op} takes no arguments")
+        return fixed[op]
+    fail(f"unknown operation: {op!r}")
+
+
+def main(argv):
+    if not argv or argv[0] in ("help", "-h", "--help"):
+        print(USAGE); return 0
+    cmd = build(argv[0], argv[1:])
+    try:
+        r = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, env=ENV, timeout=30)
+    except FileNotFoundError:
+        print(f"deathcorridor-diag: {cmd[0]} is not installed", file=sys.stderr); return 127
+    except subprocess.TimeoutExpired:
+        print("deathcorridor-diag: timed out", file=sys.stderr); return 124
+    out = r.stdout.decode(errors="replace")
+    if len(out) > MAX_OUT: out = "[... earlier output cut ...]\n" + out[-MAX_OUT:]
+    sys.stdout.write(out)
+    sys.stderr.write(r.stderr.decode(errors="replace")[-20_000:])
+    return r.returncode
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

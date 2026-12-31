@@ -369,15 +369,18 @@ BASE_PROMPT = ("Fix this problem on my Omarchy machine (Arch Linux, Hyprland). B
 
 
 def prompt_for(tool):
-    return BASE_PROMPT + (" For crashes you may use the diagnose-crash skill." if tool == "claude" else "") + "\n\n"
+    extra = (f" For read-only checks use `{DIAG}` (run `{DIAG} help`); it runs without asking. For crashes you may use the diagnose-crash skill."
+             if tool == "claude" else "")
+    return BASE_PROMPT + extra + "\n\n"
 
 
 # ---------------------------------------------------------------- which AI fixes things
 
-# read-only commands claude may run without asking, so the only question is the 'ok?' before a real change
-READ_ONLY = ["Bash(coredumpctl:*)", "Bash(journalctl:*)", "Bash(pacman -Q:*)", "Bash(pacman -Si:*)", "Bash(checkupdates)", "Bash(systemctl status:*)",
-             "Bash(systemctl --user status:*)", "Bash(systemctl is-active:*)", "Bash(systemctl --user is-active:*)", "Bash(ps:*)", "Bash(lscpu)",
-             "Bash(free:*)", "Bash(df:*)", "Bash(ls:*)", "Bash(cat:*)", "Bash(uname:*)", "Bash(nvidia-smi:*)"]
+# The only thing claude may run without asking: deathcorridor-diag, a fixed set of read-only checks with validated
+# arguments (no shell, no pager, no debugger, nothing that writes). Every other command, and any chaining, piping or
+# redirection around it, still asks, so the 'ok?' before a real change stays the user's decision.
+DIAG = os.path.join(os.path.dirname(os.path.realpath(__file__)), "deathcorridor-diag")
+READ_ONLY = [f"Bash({DIAG} *)"]
 # {tool: shell script run in a new terminal; $0 is the file with the prompt + case}
 PRESETS = {"claude": 'claude "$(cat "$0")" --allowedTools ' + " ".join(f'"{t}"' for t in READ_ONLY),
            "codex": 'codex "$(cat "$0")"',
